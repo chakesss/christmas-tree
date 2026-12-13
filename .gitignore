@@ -1,0 +1,12 @@
+# 自己放进去的照片不进仓库：photos 文件夹里只保留那个说明文件。
+# 这样往 photos 里放私人照片，也不会被 git 误传到 GitHub 上。
+photos/*
+!photos/把照片放到这个文件夹.txt
+
+# 系统和编辑器的临时文件
+Thumbs.db
+Desktop.ini
+.DS_Store
+node_modules/
+.vscode/
+.idea/

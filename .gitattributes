@@ -1,0 +1,8 @@
+# 文本文件在仓库里统一存成 LF，检出时按各系统的习惯转换。
+* text=auto
+
+# Windows 批处理必须是 CRLF 才能正常运行，不管在哪个系统上检出。
+*.bat text eol=crlf
+
+# 第三方库（MediaPipe）原样保存，不做任何转换。
+lib/** -text

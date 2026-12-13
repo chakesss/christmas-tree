@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="粒子圣诞树：一棵发光的圣诞树，双击一下被旋风吹散，照片错落排开，中间是详情，还能放大；支持手势控制">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E">
+<title>粒子圣诞树</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #060a16; }
+  canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #gl { z-index: 0; }
+  #fx { z-index: 1; touch-action: none; cursor: grab; }
+  #fx.hover { cursor: pointer; }
+  #fx.space { cursor: move; } /* 按住空格：拖动是移动画面 */
+  #fx.dragging { cursor: grabbing; }
+  #ui {
+    position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none; user-select: none;
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    color: #fff3dc; text-align: center;
+  }
+  #heading { transition: opacity 0.9s; } /* 放大看照片时标题淡出，让位给照片 */
+  #title {
+    margin: max(5.5vh, calc(var(--tools-h, 31px) + 16px)) auto 0; font-size: clamp(20px, 3.2vw, 40px); font-weight: 500; letter-spacing: 0.14em; line-height: 1.2;
+    text-shadow: 0 0 18px rgba(255, 220, 150, 0.55), 0 0 46px rgba(120, 255, 210, 0.28);
+    opacity: 0; animation: fadeUp 2.2s 1.2s ease-out forwards;
+  }
+  #subtitle {
+    margin: 0.5em auto 0; font-size: clamp(12px, 1.2vw, 16px); letter-spacing: 0.32em; color: rgba(255, 243, 220, 0.72);
+    opacity: 0; animation: fadeUp 2.2s 1.9s ease-out forwards;
+  }
+  /* 提示和底部的说明都用“左右贴边 + 自动外边距”来居中：用 left: 50% 加位移的话，窄屏上它们只能用右半边屏的宽度，会被挤成又窄又高的一条 */
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: 3.2vh; margin: 0 auto; width: fit-content; max-width: 92vw;
+    font-size: 13px; letter-spacing: 0.18em; line-height: 1.6; color: rgba(255, 243, 220, 0.66);
+    opacity: 0; animation: fadeIn 1.6s 4.6s ease-out forwards; transition: opacity 0.6s;
+  }
+  #tools { position: absolute; left: 14px; top: 14px; right: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+  #hint.cover { opacity: 0 !important; } /* 说明条长到好几行、顶到这里时，先让开，说明条消失后再回来 */
+  #tools button {
+    pointer-events: auto; appearance: none; border: 1px solid rgba(255, 243, 220, 0.24); border-radius: 999px;
+    padding: 7px 13px 7px 11px; background: rgba(8, 16, 34, 0.42); color: rgba(255, 243, 220, 0.82);
+    font: 13px/1.2 "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    letter-spacing: 0.08em; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    transition: background 0.2s, border-color 0.2s, color 0.2s, opacity 0.3s;
+  }
+  #tools button:hover { background: rgba(22, 42, 74, 0.66); border-color: rgba(255, 243, 220, 0.55); color: #fff; }
+  #tools button.on { background: rgba(26, 74, 66, 0.78); border-color: rgba(125, 255, 208, 0.7); color: #eafff6; } /* 手势控制开着的时候 */
+  #tools button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  #counter {
+    position: absolute; right: 18px; top: 20px; font-size: 13px; letter-spacing: 0.3em;
+    color: rgba(255, 243, 220, 0.82); font-variant-numeric: tabular-nums; text-shadow: 0 0 14px rgba(0, 0, 0, 0.7);
+    transition: opacity 0.6s;
+  } /* 照片展示形态下右上角显示“第几张 / 一共几张” */
+  #camBox {
+    position: fixed; right: 14px; bottom: 14px; z-index: 3; width: 208px; border-radius: 12px; overflow: hidden;
+    border: 1px solid rgba(255, 243, 220, 0.28); background: rgba(8, 16, 34, 0.72); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif; color: #fff3dc;
+    text-align: center; user-select: none; transition: opacity 0.4s;
+  } /* 手势控制开着时，右下角的摄像头小窗 */
+  #camView { position: static; width: 208px; height: 156px; } /* 镜像的摄像头画面 + 手的骨架 */
+  #camLabel { min-height: 18px; padding: 6px 10px 4px; font-size: 12px; letter-spacing: 0.1em; line-height: 1.5; } /* 文字都是一行；留出一行的高度，小窗不会随着文字忽高忽低 */
+  #camLegend { padding: 0 10px 8px; font-size: 11px; line-height: 1.65; letter-spacing: 0.06em; color: rgba(255, 243, 220, 0.62); white-space: nowrap; }
+  #camClose {
+    position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+    background: rgba(8, 16, 34, 0.7); color: #fff3dc; font: 16px/24px system-ui, sans-serif; cursor: pointer;
+  }
+  #camBox.hide { pointer-events: none; }
+  #loader {
+    position: absolute; right: 18px; bottom: 16px; font-size: 12px; letter-spacing: 0.1em;
+    color: rgba(255, 243, 220, 0.55); font-variant-numeric: tabular-nums; transition: opacity 0.8s;
+  }
+  #toast {
+    position: absolute; left: 0; right: 0; bottom: 9vh; margin: 0 auto; width: fit-content; max-width: min(86vw, 560px); padding: 8px 16px;
+    border-radius: 8px; background: rgba(8, 16, 34, 0.74); color: #fff3dc; font-size: 13px; letter-spacing: 0.06em;
+    line-height: 1.5; opacity: 0; transition: opacity 0.35s;
+  }
+  #dropHint {
+    position: absolute; left: 14px; top: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; justify-content: center;
+    border: 1.5px dashed rgba(255, 243, 220, 0.6); border-radius: 18px; background: rgba(10, 22, 44, 0.58);
+    font-size: clamp(15px, 2vw, 22px); letter-spacing: 0.2em; opacity: 0; transition: opacity 0.2s;
+  }
+  #fatal {
+    display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80vw;
+    padding: 18px 24px; border: 1px solid rgba(255, 243, 220, 0.25); border-radius: 8px; background: rgba(6, 10, 22, 0.85);
+    font-size: 15px; line-height: 1.7; color: #ffe9c4;
+  }
+  #fileInput { display: none; }
+  .hide { opacity: 0 !important; }
+  .show { opacity: 1 !important; }
+  #tools button.hide { display: none; } /* 藏起来的按钮不占位置，不然窗口窄的时候会把别的按钮挤成两行 */
+  /* 触屏上按钮大一点，好点；右上角的张数挪到按钮下面，免得和按钮挤在一起 */
+  @media (pointer: coarse) {
+    #tools button { padding: 10px 15px 10px 13px; font-size: 14px; }
+    #counter {
+      top: calc(24px + var(--tools-h, 31px)); right: 14px; padding: 4px 12px; border-radius: 999px;
+      background: rgba(8, 16, 34, 0.42); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    } /* 加个底，不然竖屏时月亮正好在它后面，数字看不清 */
+  }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+<div id="ui">
+  <div id="heading">
+    <h1 id="title">Merry Christmas</h1>
+    <p id="subtitle"></p>
+  </div>
+  <div id="tools">
+    <button id="pickBtn" type="button" title="选择要展示的照片（也可以直接把照片或整个文件夹拖进页面）">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><circle cx="8.6" cy="10" r="1.7"></circle><path d="M4 17.5l5-5 4 4 3.2-3.2L20.5 17"></path></svg>
+      更换照片
+    </button>
+    <button id="flowBtn" type="button" title="树被风吹散，一张张看照片（双击画面也行）">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17M5 9h14M7.5 13h9M10 17h4M12 17v4.5"></path></svg>
+      <span id="flowLabel">照片展示</span>
+    </button>
+    <button id="gestureBtn" type="button" title="用手势控制：握拳 = 圣诞树，张开手掌 = 照片展示，伸食指 = 放大看；手放在画面左边或右边，照片就不停往那边翻">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg>
+      手势控制
+    </button>
+    <button id="resetBtn" type="button" class="hide">恢复清单里的照片</button>
+  </div>
+  <div id="hint"></div>
+  <div id="counter"></div>
+  <div id="loader"></div>
+  <div id="toast"></div>
+  <div id="dropHint">松手，换成这些照片</div>
+  <div id="fatal"></div>
+</div>
+<div id="camBox" class="hide">
+  <canvas id="camView" width="416" height="312"></canvas>
+  <div id="camLabel"></div>
+  <div id="camLegend">握拳 → 圣诞树<br>张开手掌 → 照片展示<br>伸食指 → 放大看照片<br>手放左边 / 右边 → 不停往左 / 右翻</div>
+  <button id="camClose" type="button" title="关闭手势控制" aria-label="关闭手势控制">×</button>
+</div>
+<input id="fileInput" type="file" accept="image/*" multiple>
+<script>
+  // 出错时直接在页面上说明原因，而不是留一片黑
+  window.addEventListener('error', function (e) {
+    var el = document.getElementById('fatal');
+    if (e.message && /photos\.js/.test(e.filename || '')) {
+      el.textContent = 'photos.js 有语法错误，请检查第 ' + e.lineno + ' 行附近：' + e.message;
+    } else {
+      el.textContent = '页面出错了：' + e.message + (e.filename ? '（' + e.filename.split('/').pop() + ' 第 ' + e.lineno + ' 行）' : '');
+    }
+    el.style.display = 'block';
+  });
+</script>
+<script>
+  // 通过网络打开时清单总是重新读取（加个时间戳），改完 photos.js 刷新就能看到，不会被浏览器缓存坑到
+  document.write('<script src="photos.js' + (location.protocol === 'file:' ? '' : '?t=' + Date.now()) + '"><\/script>');
+</script>
+<script src="js/tree.js"></script>
+<script src="js/gl.js"></script>
+<script src="js/photostore.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/flow.js"></script>
+<script src="js/gesture-rules.js"></script>
+<script src="js/gesture.js"></script>
+<script src="js/snow.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
