@@ -70,7 +70,7 @@
   const FLOW_C = [0, 0.52, 0];
   const FLOW_Z = 0.5;
   const PHOTO_DIST = 1.1; // 看大图时镜头离照片多远（照片约占画面高度的 77%）
-  const PHOTO_W = 0.54 * 0.8; // 正中那张照片的宽度（和 flow.js 里它的高度 × 0.8 一致）
+  const CARD_H = 0.54; // 正中那张卡片的高度（和 flow.js 里的一致）。宽度 = 高度 × 卡片的宽高比，宽高比跟着照片的形状走（见 cards.js）
   const MORPH_TIME = 1.7; // 圣诞树和照片展示之间变身用多久（秒）
   let W = 1;
   let H = 1;
@@ -384,6 +384,13 @@
   const flow = CT.createFlow();
   const photoCount = () => (cards ? cards.records.length : 0);
   const flowIndex = () => mod(Math.round(dragging ? flowPos : flowTarget), photoCount() || 1);
+  const cardArOf = (i) => {
+    const rec = cards && cards.records[i];
+    return (rec && rec.ar) || 0.8; // 卡片的宽高比；照片还没加载好的时候是近方形的（0.8）
+  };
+  // 看大图时镜头离正中那张卡片多远：卡片高约占画面高度的 77%；窄长的画面（手机竖屏）里再退远一些，卡片的宽度不要超过画面宽度的 86%
+  const photoDist = (ar) => Math.max(DMIN, PHOTO_DIST, (CARD_H * (ar || 0.8) * F) / (2 * 0.86 * (W / H)));
+  let camFitAr = 0.8; // 看大图时镜头现在是按哪一种宽高比的卡片摆的（翻到宽窄不一样的另一张时要跟着挪）
 
   function interact() {
     idle = 0;
@@ -428,8 +435,9 @@
     g.polar = mode === 'photo' ? Math.PI / 2 : 1.52; // 看大图时镜头放平，正对照片
     if (mode === 'photo') {
       g.target = [FLOW_C[0] + view.back[0] * FLOW_Z, FLOW_C[1] + view.back[1] * FLOW_Z, FLOW_C[2] + view.back[2] * FLOW_Z];
-      // 窄长的画面（手机竖屏）里再退远一些，照片的宽度不要超过画面宽度的 86%；宽画面下仍然是 PHOTO_DIST
-      g.dist = Math.max(DMIN, PHOTO_DIST, (PHOTO_W * F) / (2 * 0.86 * (W / H)));
+      // 按正中那一张卡片的宽窄算（卡片跟着照片的形状走：横的照片卡片宽，竖屏上就退远一些）
+      camFitAr = cardArOf(flowIndex());
+      g.dist = photoDist(camFitAr);
     } else {
       g.target = [FLOW_C[0], 0.62, FLOW_C[2]];
       g.dist = D0 * 0.95;
@@ -643,6 +651,14 @@
     for (let i = 0; i < 3; i++) cam.target[i] += (g.target[i] - cam.target[i]) * kD;
     // 看大图时，正中那张照片的位置是相对镜头方向算的：镜头转向期间跟着重算
     if (mode === 'photo' && time < camEaseUntil + 0.6) applyModeCamera();
+    // 看大图时翻到了宽窄不一样的另一张：镜头跟着挪一下，这一张也整个在画面里（人放大了多少保持不变）
+    if (mode === 'photo') {
+      const ar = cardArOf(flowIndex());
+      if (ar !== camFitAr) {
+        g.dist = clamp(g.dist + photoDist(ar) - photoDist(camFitAr), DMIN, DMAX);
+        camFitAr = ar;
+      }
+    }
 
     // 自动环绕：只在圣诞树形态下；凑近时停下，拉远后恢复
     idle += dt;

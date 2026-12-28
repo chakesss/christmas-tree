@@ -14,7 +14,8 @@
 
 - **圣诞树**：彩灯一圈圈绕着树亮着，枝叶间挂着彩色装饰球，顶上一颗星星；停一会儿会自动慢慢环绕，可以放大、旋转、移动画面。
 - **照片展示**：树被风吹散，粒子变成一片倾斜转动的光涡；照片沿着起伏的线高低错落地排开，正中一张最大，左右滑着一张张看。
-- **看大图**：点正中那张照片，把它放到最大。
+- **照片卡片按照片的形状来**：横着拍的照片卡片就宽，竖着拍的就窄，整张照片印在相纸上，不裁边；特别长、特别宽的（很长的截图、全景）缩在相纸中间、留边。
+- **看大图**：点正中那张照片，整张卡片放到差不多占满画面高度，四个角都在屏幕里。
 - **手势控制**：用摄像头认手势，不用碰鼠标键盘。画面只在本机的浏览器里识别，不会上传。
 - **冬季夜景**：渐变的夜空、月亮、闪烁的星星、飘雪。
 - **换照片很省事**：把照片放进文件夹，或者直接拖进页面；可以给每张照片配一句话。
@@ -115,11 +116,22 @@ photos/               你的照片（不进仓库）
 示例照片/              23 张示例照片，附图片来源
 lib/                  MediaPipe Tasks Vision（手势识别用）
 tools/                生成照片清单和本机服务器的脚本，Node.js 和 Python 各一份
+  test/              自测（tools/test/cards.mjs：照片卡片）
 打开圣诞树.bat          Windows 下一键启动
 更新照片清单.bat        只更新照片清单
 docs/screenshots/     README 里的截图
 使用说明.md            详细的使用说明
 ```
+
+## 检查有没有改坏
+
+改过程序以后，在项目文件夹里运行（需要 Node.js 22 以上和 Chrome；装在别的地方的话，设环境变量 `CHROME` 为它的路径）：
+
+```
+node tools/test/cards.mjs
+```
+
+它用一个临时文件夹当项目，放进七种形状的测试照片，在电脑（1440×900）和手机竖屏（412×915）两种尺寸上把照片卡片量一遍：卡片的宽窄跟着照片来、照片整张印在相纸上不出框、看大图时整张卡片都在屏幕里。不动你的 `photos` 文件夹。每项打印 PASS 或 FAIL，最后一行说一共多少项、有没有没通过的。
 
 ## 许可
 
@@ -133,11 +145,13 @@ docs/screenshots/     README 里的截图
 
 **Particle Christmas Tree** — a Christmas tree made of ~90,000 glowing particles. Double-click and a gust of wind scatters the tree into a slowly turning vortex of light, with your photos floating in front of it; double-click again and it reforms. Built with vanilla JavaScript, WebGL and Canvas 2D — no frameworks, no build step, no dependencies.
 
-**Features** · three forms (tree / photo gallery / single photo) · mouse, touch and hand-gesture control (fist / open palm / index finger, recognised with MediaPipe) · winter night scene with falling snow · runs entirely in the browser; nothing is uploaded.
+**Features** · three forms (tree / photo gallery / single photo) · polaroid cards that follow each photo's shape (the whole photo, never cropped) · mouse, touch and hand-gesture control (fist / open palm / index finger, recognised with MediaPipe) · winter night scene with falling snow · runs entirely in the browser; nothing is uploaded.
 
 **Quick start** · Download the ZIP or clone the repository. On Windows, double-click `打开圣诞树.bat`. Elsewhere, serve the folder with any static server (for example `python3 -m http.server`) and open it in a browser. Put your own photos into `photos/` — that folder is git-ignored, so they are never committed; until you do, 23 sample photos are shown.
 
-**Controls** · Double-click toggles tree ⇄ gallery · click the centre photo to enlarge it · `Esc` steps back · wheel / pinch to zoom · drag to rotate (hold `Space` to pan) · arrow keys, wheel or drag to move between photos.
+**Controls** · Double-click toggles tree ⇄ gallery · click the centre photo to enlarge it (the whole card fits on screen) · `Esc` steps back · wheel / pinch to zoom · drag to rotate (hold `Space` to pan) · arrow keys, wheel or drag to move between photos.
+
+**Tests** · `node tools/test/cards.mjs` (Node.js 22+ and Chrome) checks the photo cards on desktop and phone-sized viewports.
 
 **Gestures** (Chrome or Edge, served over http/https) · click the top-left gesture button and allow camera access: fist = back to the tree, open palm = gallery, index finger = enlarged photo; hold your hand at the left or right edge of the preview to keep flipping. Video is processed on-device and never uploaded.
 

@@ -146,7 +146,7 @@
         const alpha = sl.alpha * st.appear * side * copyWeight(d, n);
         if (alpha < 0.01) continue;
         const hh = (CARD_H * sl.scale * grow) / 2;
-        const hw = hh * 0.8;
+        const hw = hh * (rec.ar || 0.8); // 卡片的宽窄跟着照片的形状走（见 cards.js）；照片还没加载好时是近方形的
         const cs = Math.cos(sl.yaw);
         const sn = Math.sin(sl.yaw);
         const cr = Math.cos(sl.roll);

@@ -11,6 +11,17 @@
   const FONT = "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif";
   const BASE_H = 380; // 预先生成的最大贴图高度（像素），下面两级依次减半
   const BIG_H = [760, 1520]; // 放大细看时按需生成的高清贴图
+  const PHOTO_H = 0.755; // 照片在卡片里占多高（卡片高的多少）
+  const MARGIN = 0.04; // 相纸四周留多宽的边（卡片高的多少）
+  const AR_MIN = 0.46; // 卡片最窄（宽 ÷ 高）：再窄的照片（很长的截图）卡片就不到头了，照片缩在里面，左右留边
+  const AR_MAX = 1.18; // 卡片最宽：再宽的照片（全景）上下留边
+
+  // 卡片的宽高比，按照片的形状来：横的照片卡片就宽，竖的就窄，照片整个画在里面、不裁
+  // （以前卡片是固定的形状，照片按“铺满”裁着画，横的左右少一截、竖的上下少一截，放大细看也只是把这张卡片放大，裁掉的部分哪儿都看不到）
+  function cardAr(sw, sh) {
+    if (!sw || !sh) return 0.8; // 还不知道照片长什么样（显示不了）：近方形的
+    return clamp(PHOTO_H * (sw / sh) + 2 * MARGIN, AR_MIN, AR_MAX);
+  }
 
   function placeholder(c, x, y, w, h, H) {
     const g = c.createLinearGradient(x, y, x, y + h);
@@ -25,14 +36,14 @@
     c.fillText('无法显示这张照片', x + w / 2, y + h / 2);
   }
 
-  /** 把一张照片画成高度为 H 像素的拍立得卡片贴图（source 是图片/位图/画布，null 画占位图） */
-  function renderCard(source, caption, H) {
-    const W = Math.round(H * 0.8);
+  /** 把一张照片画成高度为 H 像素的拍立得卡片贴图（source 是图片/位图/画布，null 画占位图）。ar 是卡片的宽高比（cardAr 算的） */
+  function renderCard(source, caption, H, ar) {
+    const W = Math.round(H * (ar || 0.8));
     const cv = document.createElement('canvas');
     cv.width = W;
     cv.height = H;
     const c = cv.getContext('2d');
-    const m = W * 0.05;
+    const m = H * MARGIN;
     const imgBottom = H * 0.795;
     const lw = Math.max(1, H * 0.0035);
 
@@ -45,24 +56,31 @@
     c.fillStyle = g;
     c.fillRect(0, imgBottom, W, H - imgBottom);
 
-    // 照片：cover 裁切，裁切重心略偏上（人脸通常在上半部分）
+    // 照片：整个画在相纸中间的框里，不裁、不出框。卡片的宽高比是跟着照片来的，所以正好填满；
+    // 照片比卡片能到的范围还宽或者还窄的（全景、很长的截图），缩在里面，上下或者左右留相纸的边
     const iw = W - 2 * m;
     const ih = imgBottom - m;
+    let px = m;
+    let py = m;
+    let pw = iw;
+    let ph = ih; // 照片实际画在哪一块
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = 'high';
     if (source && (source.naturalWidth || source.width)) {
       const sw = source.naturalWidth || source.width;
       const sh = source.naturalHeight || source.height;
-      const sc = Math.max(iw / sw, ih / sh);
-      const dw = sw * sc;
-      const dh = sh * sc;
-      c.drawImage(source, m + (iw - dw) * 0.5, m + (ih - dh) * 0.36, dw, dh);
+      const sc = Math.min(iw / sw, ih / sh);
+      pw = sw * sc;
+      ph = sh * sc;
+      px = m + (iw - pw) * 0.5;
+      py = m + (ih - ph) * 0.5;
+      c.drawImage(source, px, py, pw, ph);
     } else {
-      placeholder(c, m, m, iw, ih, H);
+      placeholder(c, px, py, pw, ph, H);
     }
     c.strokeStyle = 'rgba(30,20,10,0.16)';
     c.lineWidth = lw;
-    c.strokeRect(m, m, iw, ih);
+    c.strokeRect(px, py, pw, ph); // 沿着照片的边描一圈
     c.strokeStyle = 'rgba(30,20,10,0.10)';
     c.strokeRect(lw / 2, lw / 2, W - lw, H - lw);
 
@@ -90,9 +108,10 @@
     return cv;
   }
 
+  // 缩小一半、四分之一。卡片不一定是 0.8 的宽高比了，宽跟着原图走
   function downsample(src, H) {
     const cv = document.createElement('canvas');
-    cv.width = Math.round(H * 0.8);
+    cv.width = Math.round((src.width * H) / src.height);
     cv.height = H;
     const c = cv.getContext('2d');
     c.imageSmoothingEnabled = true;
@@ -188,6 +207,9 @@
       state: 'loading', // 'loading' | 'ok' | 'error' | 'broken'
       levels: [], // 贴图，按高度从小到大
       building: false,
+      srcW: 0, // 照片本身有多少像素宽、多少像素高：决定放大细看时最多生成多大的贴图
+      srcH: 0,
+      ar: 0.8, // 卡片的宽高比（宽 ÷ 高）。照片加载好以前是近方形的，加载好以后跟着照片的形状走（flow.js 排卡片、app.js 看大图时要用）
       halo: GLOW,
       ball: null,
     }));
@@ -213,6 +235,8 @@
     async function loadOne(rec) {
       const drawable = await CT.photos.load(rec);
       try {
+        rec.srcW = drawable.naturalWidth || drawable.width || 0;
+        rec.srcH = drawable.naturalHeight || drawable.height || 0;
         buildBase(rec, drawable);
       } finally {
         CT.photos.release(drawable);
@@ -239,7 +263,8 @@
     }
 
     function buildBase(rec, drawable) {
-      const top = renderCard(drawable, rec.caption, BASE_H);
+      rec.ar = cardAr(rec.srcW, rec.srcH);
+      const top = renderCard(drawable, rec.caption, BASE_H, rec.ar);
       const mid = downsample(top, BASE_H / 2);
       const low = downsample(mid, BASE_H / 4);
       rec.levels = [low, mid, top];
@@ -261,20 +286,27 @@
         if (lv[i].height >= needPx) return lv[i];
         best = lv[i];
       }
-      let target = BIG_H[BIG_H.length - 1];
+      // 再大的贴图，只在照片本身的像素还够用时才有意义：把小照片拉大了再画并不会更清楚。
+      // 卡片高 H 时照片最多画到 fw·H 宽、（fw / 照片宽高比）·H 高（fw 见下），所以 H 最多是照片的像素除以这两个比例里较小的那个
+      const par = rec.srcW / rec.srcH; // 照片的宽高比
+      const fw = Math.min(rec.ar - 2 * MARGIN, PHOTO_H * par); // 照片画出来最多占卡片高的多少（宽）
+      const cap = rec.srcW ? Math.min(rec.srcW / fw, rec.srcH / (fw / par)) : BIG_H[BIG_H.length - 1];
+      let target = 0;
       for (let i = 0; i < BIG_H.length; i++) {
         if (BIG_H[i] >= needPx) {
           target = BIG_H[i];
           break;
         }
       }
+      if (target > cap) target = 0;
       if (target > best.height && !rec.building) {
         rec.building = true;
+        const use = target;
         CT.photos.getDrawable(rec).then(
           (d) => {
             try {
               if (d) {
-                rec.levels.push(renderCard(d, rec.caption, target));
+                rec.levels.push(renderCard(d, rec.caption, use, rec.ar));
                 rec.levels.sort((x, y) => x.height - y.height);
               }
             } catch (e) {
@@ -345,5 +377,5 @@
     const ly = (py * m[0] - px * m[1]) / det;
     return lx >= 0 && lx <= m[6] && ly >= 0 && ly <= m[7];
   }
-  CT.cardsUtil = { paintQuad, insideQuad };
+  CT.cardsUtil = { paintQuad, insideQuad, renderCard, cardAr };
 })();
